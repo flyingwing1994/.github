@@ -1,0 +1,126 @@
+# Herbruikbare workflow: zet issues op het overkoepelende Project-bord
+# en vult Status + Prioriteit.
+# Plek: flyingwing1994/.github  →  .github/workflows/bord-sync.yml
+#
+# Regels:
+# - Elk issue (van jezelf/collaborators) komt op het bord.
+# - Staat er "Prioriteit: Urgent|Hoog|Middel|Laag" in de tekst → veld Prioriteit wordt gezet,
+#   en Status gaat van (leeg/Idee) naar Gepland — behalve met label "wacht-op-info".
+# - Geen prioriteit → Status Idee (alleen als hij nog leeg is).
+# - Status wordt nooit teruggezet (Bezig/In review/Klaar blijven staan).
+# - Handmatig starten (workflow_dispatch in de repo) = backfill van alle open issues.
+name: Bord-sync
+
+on:
+  workflow_call:
+    inputs:
+      project_number:
+        description: Nummer van het Project-bord (uit de URL .../projects/<nummer>)
+        required: true
+        type: number
+      project_owner:
+        required: false
+        type: string
+        default: flyingwing1994
+      status_field:
+        required: false
+        type: string
+        default: Status
+      priority_field:
+        required: false
+        type: string
+        default: Prioriteit
+    secrets:
+      PROJECT_TOKEN:
+        required: true
+
+permissions: {}
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    # Alleen eigen issues (voorkomt spam-issues op publieke repos op het bord)
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.issue.author_association)
+    steps:
+      - uses: actions/github-script@v7
+        env:
+          PROJECT_OWNER: ${{ inputs.project_owner }}
+          PROJECT_NUMBER: ${{ inputs.project_number }}
+          STATUS_FIELD: ${{ inputs.status_field }}
+          PRIORITY_FIELD: ${{ inputs.priority_field }}
+        with:
+          github-token: ${{ secrets.PROJECT_TOKEN }}
+          script: |
+            const { PROJECT_OWNER, PROJECT_NUMBER, STATUS_FIELD, PRIORITY_FIELD } = process.env;
+            const TRUSTED = ['OWNER', 'MEMBER', 'COLLABORATOR'];
+
+            const q = await github.graphql(`
+              query($login: String!, $n: Int!) {
+                user(login: $login) {
+                  projectV2(number: $n) {
+                    id
+                    fields(first: 50) {
+                      nodes { ... on ProjectV2SingleSelectField { id name options { id name } } }
+                    }
+                  }
+                }
+              }`, { login: PROJECT_OWNER, n: Number(PROJECT_NUMBER) });
+            const project = q.user?.projectV2;
+            if (!project) throw new Error(`Bord ${PROJECT_NUMBER} van ${PROJECT_OWNER} niet gevonden (token-scope 'project'?)`);
+
+            const field = (name) => project.fields.nodes.find((f) => f && f.name === name);
+            const statusF = field(STATUS_FIELD);
+            const prioF = field(PRIORITY_FIELD);
+            if (!statusF) core.warning(`Veld '${STATUS_FIELD}' niet gevonden op het bord`);
+            if (!prioF) core.warning(`Veld '${PRIORITY_FIELD}' niet gevonden op het bord`);
+            const opt = (f, name) => f?.options.find((o) => o.name.toLowerCase() === name.toLowerCase());
+
+            const setOption = (itemId, f, o) => github.graphql(`
+              mutation($p: ID!, $i: ID!, $f: ID!, $o: String!) {
+                updateProjectV2ItemFieldValue(input: {
+                  projectId: $p, itemId: $i, fieldId: $f, value: { singleSelectOptionId: $o }
+                }) { projectV2Item { id } }
+              }`, { p: project.id, i: itemId, f: f.id, o: o.id });
+
+            let issues;
+            if (context.eventName === 'issues') {
+              issues = [context.payload.issue];
+            } else {
+              issues = (await github.paginate(github.rest.issues.listForRepo, {
+                ...context.repo, state: 'open', per_page: 100,
+              })).filter((i) => !i.pull_request && TRUSTED.includes(i.author_association));
+            }
+
+            for (const issue of issues) {
+              const res = await github.graphql(`
+                mutation($p: ID!, $c: ID!, $s: String!) {
+                  addProjectV2ItemById(input: { projectId: $p, contentId: $c }) {
+                    item {
+                      id
+                      fieldValueByName(name: $s) { ... on ProjectV2ItemFieldSingleSelectValue { name } }
+                    }
+                  }
+                }`, { p: project.id, c: issue.node_id, s: STATUS_FIELD });
+              const item = res.addProjectV2ItemById.item;
+              const status = item.fieldValueByName?.name ?? '';
+
+              const m = (issue.body || '').match(/prioriteit\W*(urgent|hoog|middel|laag)/i);
+              const wachtOpInfo = (issue.labels || []).some((l) => (l.name || l) === 'wacht-op-info');
+              const open = issue.state === 'open';
+              let nieuwStatus = null;
+
+              if (m && prioF) {
+                const o = opt(prioF, m[1]);
+                if (o) await setOption(item.id, prioF, o);
+                else core.warning(`Optie '${m[1]}' ontbreekt in veld ${PRIORITY_FIELD}`);
+              }
+              if (open && statusF) {
+                if (m && !wachtOpInfo && (status === '' || status === 'Idee')) nieuwStatus = 'Gepland';
+                else if (status === '') nieuwStatus = 'Idee';
+                const o = nieuwStatus && opt(statusF, nieuwStatus);
+                if (o && nieuwStatus !== status) await setOption(item.id, statusF, o);
+              }
+              core.info(`#${issue.number}: op bord; prioriteit=${m ? m[1] : '-'}; status=${nieuwStatus ?? status ?? '-'}`);
+            }
