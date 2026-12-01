@@ -151,8 +151,10 @@ Eén GitHub Project op het account van Michiel, met alle issues uit alle repo's 
 | Issue geopend, bewerkt of heropend | Op het bord; veld *Prioriteit* uit `### Prioriteit`. Verplichte sjabloonvelden en prioriteit ingevuld → **Gepland**, anders **Idee** + label `wacht-op-info`. Alleen zolang het kaartje in Idee of Gepland staat. |
 | PR met `Closes #nr` (geopend, bewerkt, label) | Dat issue → **Bezig**; met label `risico` → **In review**. Nooit terug uit Klaar. |
 | Issue gesloten of PR gemerged | → **Klaar**, via de ingebouwde workflows van het Project (geen eigen code). |
+| Handmatig gestart (*Run workflow* of `gh workflow run bord.yml -R <repo>`) | Backfill: alle open issues van eigenaar/collaborators op het bord, als bij "bewerkt". Een kaartje in **Gepland** gaat dan nooit terug naar Idee en krijgt geen label. |
 
 - Welke velden verplicht zijn, leest het script uit de centrale issue-sjablonen (`.github/ISSUE_TEMPLATE/`).
+- Prioriteit komt uit `### Prioriteit`; staat die er niet, dan telt ook een losse regel `Prioriteit: Hoog` (oudere issues).
 - PR's van Dependabot en vanaf forks worden overgeslagen (Dependabot krijgt geen secrets en sluit geen issues).
 - Labels die een workflow zet (zoals `risico` door de checks of de review), starten geen nieuwe workflows. Daarom werkt de PR-workflow het bord na de review nog eens bij.
 - Tokens: het bord wordt bijgewerkt met `PROJECT_TOKEN` (classic, alleen `project`-scope, door Michiel per repo als secret geplaatst). De repo zelf lezen en het label `wacht-op-info` zetten gebeurt met het gewone workflow-token.

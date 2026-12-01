@@ -6,6 +6,7 @@ on:
     types: [opened, edited, reopened]
   pull_request:
     types: [opened, reopened, edited, ready_for_review, labeled, unlabeled]
+  workflow_dispatch: {}   # handmatig starten = alle open issues op het bord (backfill)
 
 permissions:
   contents: read

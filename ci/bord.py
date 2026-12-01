@@ -15,6 +15,10 @@ Gedrag:
 - PR (niet vanaf een fork): elk issue dat de PR sluit (`Closes #nr`) naar Bezig, of naar
   In review als de PR het label `risico` heeft. Nooit terug uit Klaar.
 - Klaar regelen de ingebouwde workflows van het Project (item closed / PR merged).
+- Handmatig gestart (workflow_dispatch): backfill. Alle open issues van de repo (van eigenaar of
+  collaborators) op het bord, zoals bij een bewerkt issue, maar een kaartje in Gepland gaat
+  nooit terug naar Idee en krijgt geen label.
+- Prioriteit mag ook als losse regel `Prioriteit: Hoog` (oudere issues zonder sjabloon).
 """
 from __future__ import annotations
 
@@ -56,6 +60,18 @@ def prioriteit(s: dict[str, str]) -> str | None:
     return waarde[0].strip() if waarde and waarde[0].strip() in PRIORITEITEN else None
 
 
+PRIO_REGEL = re.compile(r"^\W*prioriteit\W*:\W*(urgent|hoog|middel|laag)\b", re.IGNORECASE | re.MULTILINE)
+
+
+def prioriteit_tekst(body: str) -> str | None:
+    """`### Prioriteit` uit het sjabloon; anders een losse regel `Prioriteit: Hoog` (ook vet)."""
+    prio = prioriteit(secties(body))
+    if prio:
+        return prio
+    m = PRIO_REGEL.search(body or "")
+    return m.group(1).capitalize() if m else None
+
+
 def leeg(waarde: str, standaard: str = "") -> bool:
     w = (waarde or "").strip()
     return w.lower() in LEEG or (standaard.strip() != "" and w == standaard.strip())
@@ -74,7 +90,7 @@ def verplichte_velden(sjabloon: dict) -> list[tuple[str, str]]:
 def triage_compleet(body: str, labels: set[str], sjablonen: list[dict]) -> tuple[bool, list[str]]:
     """Compleet = prioriteit geldig + alle verplichte velden van het passende sjabloon gevuld."""
     s = secties(body)
-    ontbreekt = [] if prioriteit(s) else ["Prioriteit"]
+    ontbreekt = [] if prioriteit_tekst(body) else ["Prioriteit"]
     for sj in sjablonen:
         if set(sj.get("labels") or []) & labels:
             for label, standaard in verplichte_velden(sj):
@@ -192,17 +208,19 @@ def laad_sjablonen(map_: str | None) -> list[dict]:
             for p in sorted(Path(map_).glob("*.y*ml")) if p.name != "config.yml"]
 
 
-def issue(bord: Bord, ev: dict, sjablonen: list[dict]) -> None:
+def issue(bord: Bord, ev: dict, sjablonen: list[dict], backfill: bool = False) -> None:
     iss = ev["issue"]
     if iss.get("pull_request"):
         return
     labels = {l["name"] for l in iss.get("labels") or []}
     compleet, ontbreekt = triage_compleet(iss.get("body") or "", labels, sjablonen)
     item, huidig = bord.toevoegen(iss["node_id"])
-    prio = prioriteit(secties(iss.get("body") or ""))
+    prio = prioriteit_tekst(iss.get("body") or "")
     if prio:
         bord.zet(item, "Prioriteit", prio)
     doel = doelstatus_issue(compleet, huidig)
+    if backfill and huidig == "Gepland" and doel == "Idee":
+        doel = None  # backfill schuift niets terug
     if doel:
         bord.zet(item, "Status", doel)
     if doel == "Idee":
@@ -212,6 +230,26 @@ def issue(bord: Bord, ev: dict, sjablonen: list[dict]) -> None:
         rest(f"repos/{repo}/issues/{nr}/labels", data={"labels": ["wacht-op-info"]})
     elif doel == "Gepland" and "wacht-op-info" in labels:
         rest("-X", "DELETE", f"repos/{repo}/issues/{nr}/labels/wacht-op-info")
+
+
+VERTROUWD = {"OWNER", "MEMBER", "COLLABORATOR"}
+
+
+def open_issues(repo: str) -> list[dict]:
+    """Open issues (geen PR's) van de eigenaar of collaborators; anderen niet op het bord."""
+    uit = subprocess.run(["gh", "api", "--paginate", "--slurp", f"repos/{repo}/issues?state=open&per_page=100"],
+                         capture_output=True, text=True, check=True).stdout
+    paginas = json.loads(uit or "[]")
+    return [i for pagina in paginas for i in pagina
+            if "pull_request" not in i and i.get("author_association") in VERTROUWD]
+
+
+def backfill(bord: Bord, repo: str, sjablonen: list[dict]) -> None:
+    issues = open_issues(repo)
+    print(f"Backfill {repo}: {len(issues)} open issue(s).")
+    for iss in issues:
+        print(f"#{iss['number']} {iss['title']}")
+        issue(bord, {"issue": iss, "repository": {"full_name": repo}}, sjablonen, backfill=True)
 
 
 def huidige_labels(repo: str, nummer: int) -> set[str]:
@@ -259,6 +297,8 @@ def main() -> int:
         pull_request(bord, ev)
     elif "issue" in ev:
         issue(bord, ev, laad_sjablonen(a.sjablonen))
+    elif os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch":
+        backfill(bord, os.environ["GITHUB_REPOSITORY"], laad_sjablonen(a.sjablonen))
     return 0
 
 

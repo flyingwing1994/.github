@@ -1,4 +1,5 @@
 """Tests voor ci/bord.py. Draaien met: python -m unittest discover -s ci"""
+import json
 import os
 import subprocess
 import unittest
@@ -133,6 +134,51 @@ class PullRequest(unittest.TestCase):
         b = NepBord("Bezig")
         bord.pull_request(b, ev)
         self.assertEqual(b.gezet, [])
+
+
+class LosseRegel(unittest.TestCase):
+    def test_prioriteit_als_regel(self):
+        self.assertEqual(bord.prioriteit_tekst("**Prioriteit: Urgent** (bevestigd)"), "Urgent")
+        self.assertEqual(bord.prioriteit_tekst("tekst\nPrioriteit: laag\n"), "Laag")
+        self.assertIsNone(bord.prioriteit_tekst("De prioriteit is hoog"))  # geen dubbele punt
+        self.assertEqual(bord.prioriteit_tekst(COMPLEET + "\nPrioriteit: Laag"), "Hoog")  # sjabloon wint
+
+    def test_regel_telt_voor_triage(self):
+        self.assertEqual(triage_compleet("Prioriteit: Middel", {"onderhoud"}, [FEATURE]), (True, []))
+
+
+def issue_ev(body, labels=()):
+    return {"repository": {"full_name": "flyingwing1994/test"},
+            "issue": {"number": 5, "node_id": "I_5", "body": body,
+                      "labels": [{"name": l} for l in labels]}}
+
+
+class Backfill(unittest.TestCase):
+    def draai(self, huidig, body, backfill):
+        b = NepBord(huidig)
+        with mock.patch.object(bord, "rest") as rest:
+            bord.issue(b, issue_ev(body), [], backfill=backfill)
+        return b.gezet, rest.call_count
+
+    def test_gepland_blijft_gepland_zonder_label(self):
+        self.assertEqual(self.draai("Gepland", "geen prioriteit", True), ([], 0))
+
+    def test_normaal_event_schuift_wel_terug(self):
+        gezet, labels = self.draai("Gepland", "geen prioriteit", False)
+        self.assertEqual(gezet, [("item-I_5", "Status", "Idee")])
+        self.assertEqual(labels, 1)
+
+    def test_nieuw_kaartje_met_regel_naar_gepland(self):
+        gezet, _ = self.draai(None, "**Prioriteit: Hoog**", True)
+        self.assertEqual(gezet, [("item-I_5", "Prioriteit", "Hoog"), ("item-I_5", "Status", "Gepland")])
+
+    def test_open_issues_filtert(self):
+        paginas = [[{"number": 1, "author_association": "OWNER"},
+                    {"number": 2, "author_association": "NONE"},
+                    {"number": 3, "author_association": "OWNER", "pull_request": {}}]]
+        uit = subprocess.CompletedProcess([], 0, stdout=json.dumps(paginas))
+        with mock.patch.object(bord.subprocess, "run", return_value=uit):
+            self.assertEqual([i["number"] for i in bord.open_issues("x/y")], [1])
 
 
 class HuidigeLabels(unittest.TestCase):
