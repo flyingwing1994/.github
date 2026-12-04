@@ -29,55 +29,48 @@ De repo verwijst naar `@main`. Een wijziging aan de centrale checks geldt dus me
 
 Elke repo krijgt dezelfde check-namen, zodat de lijst verplichte checks overal gelijk is.
 
+_Herzien 04-12: van ±12 jobs naar 3 (+ review alleen bij risico). Minder Actions-minuten, geen wachten op een review bij gewone PR's, minder vals alarm._
+
 | Check | Wat | Blokkeert |
 | --- | --- | --- |
-| `checks / geheimen` | Gitleaks over **alle commits** van de PR; gevonden waarden worden in de log gemaskeerd | Ja |
-| `checks / semgrep` | Semgrep CE, regelset `p/default`, telemetrie uit, alleen **nieuwe** bevindingen | Alleen bij ERROR |
-| `checks / dependencies` | `dependency-review-action` (ernst *moderate* en hoger). Alleen openbare repo's; op privé-repo's overgeslagen | Ja |
-| `checks / lint` | Altijd YAML-lint (eigen `.yamllint` van de repo, anders de ruime standaard) + het `lint`-commando | Ja |
-| `checks / build` | Het `build`-commando | Ja |
-| `checks / test` | Het `test`-commando. Leeg = waarschuwing, tot `tests-verplicht: true` | Ja |
-| `checks / docs` | Interne links in Markdown (bestanden en ankers, geen externe sites) | Ja |
-| `checks / docker` | Bouwt de Docker-image (zonder push) als `docker-build: true`; anders overgeslagen. Verplicht voor alles wat op de server draait | Ja |
-| `checks / proces` | Issue-koppeling (`Closes #nr`) en de vaste risicoregels | Alleen ontbrekende issue-koppeling |
-| `review / claude` | Claude-review op vaste criteria (zie [Claude-review](#claude-review)); pas na groene checks | Bij BLOKKEREND of geen oordeel |
-| `review / second-opinion` | Tweede Claude-ronde op beveiliging; alleen bij een vlag of security-gevoelige wijziging, anders overgeslagen | Bij BLOKKEREND |
+| `checks / basis` | Gitleaks over **alle commits** van de PR (waarden gemaskeerd) + de vaste risicoregels (zet `risico`). Ontbrekende issue-koppeling = waarschuwing | Alleen bij een geheim |
+| `checks / kwaliteit` | YAML-lint (eigen `.yamllint`, anders de ruime standaard), `install`, `lint`, `build`, `test` in één job. Interne Markdown-links = waarschuwing. Leeg test-commando = waarschuwing, tot `tests-verplicht: true` | Ja |
+| `checks / docker` | Bouwt de image (zonder push) als `docker-build: true` **en** de PR een Dockerfile, compose of dependencies wijzigt; anders overgeslagen (build/test dekken de code) | Ja |
+| `review / claude` | Claude-review, **alleen bij het label `risico`**; anders overgeslagen (= groen) | Bij BLOKKEREND of geen oordeel |
 | `automerge / automerge` | Merget als alles groen is en er geen `risico`-label is | — |
+
+Geschrapt op 04-12: `semgrep` (veel ruis, weinig vangst bij kleine eigen apps), `dependencies` (werkte alleen op openbare repo's; Dependabot-alerts doen hetzelfde), `docs` als blokkade, `lint`/`build`/`test` als drie aparte runners, `review / second-opinion`.
 
 Dependabot-PR's hoeven geen issue te koppelen.
 
 ## Vaste risicoregels
 
-`ci/risico.py` zet het label `risico` als de PR:
+`ci/risico.py` zet het label `risico` als de PR (nummers gelijk gehouden; 2, 7 en 8 geschrapt op 04-12):
 
 1. `.github/workflows/` raakt;
-2. bestanden of mappen verwijdert;
 3. geheimen, auth of login raakt (op bestandsnaam, bijv. `auth/`, `.env*`, `*secret*`, `*.key`);
 4. database-schema's of migraties raakt (`migrations/`, `*.sql`, `schema.prisma`, …);
 5. deploy- of infraconfig raakt (`Dockerfile`, `compose*.yml`, `*.tf`, tunnel/nginx/netwerk, …);
-6. een nieuw package toevoegt of een grote versiesprong maakt (`package.json`, `requirements*.txt`, `pyproject.toml`; bij 0.x telt een minor-sprong als groot);
-7. meer dan 400 regels wijzigt (lockfiles niet meegeteld);
-8. instructies voor Claude of beheerscripts raakt (`CLAUDE.md`, `AGENTS.md`, `.claude/`, `skills/`, `scripts/`).
+6. een grote versiesprong maakt (`package.json`, `requirements*.txt`, `pyproject.toml`; bij 0.x telt een minor-sprong als groot). Een nieuw package alleen geeft geen vlag meer.
 
-De regels kijken naar bestandsnamen en packagelijsten. De inhoud (bijv. login-code in een gewoon bestand) beoordeelt de Claude-review. Het script zet het label alleen; weghalen doet Michiel.
+De regels kijken naar bestandsnamen en packagelijsten. Ziet Claude bij het werk iets riskants dat de regels niet vangen (bijv. login-code in een gewoon bestand), dan zet hij zelf `risico`; dan draait ook de review. Het script zet het label alleen; weghalen doet Michiel.
 
 ## Claude-review
 
-`review.yml` draait via het Pro-account van Michiel (secret `CLAUDE_CODE_OAUTH_TOKEN`, per repo geplaatst). Claude draait in een job met **alleen leesrechten** (`review / analyse`, `review / analyse-second`): PR, diff, gekoppeld issue, bestanden. Commentaar, label en PR-tekst zet `ci/review.py` in een aparte job zonder Claude (`review / claude`, `review / second-opinion`); alleen die twee zijn verplichte checks. Bevat Claude's uitvoer het token of iets wat op een token lijkt, dan wordt niets geplaatst en is de check rood.
+`review.yml` draait **alleen bij het label `risico`** (job `review / poort` leest de labels; anders worden alle review-jobs overgeslagen). Hij draait via het Pro-account van Michiel (secret `CLAUDE_CODE_OAUTH_TOKEN`, per repo geplaatst). Claude draait in een job met **alleen leesrechten** (`review / analyse`): PR, diff, gekoppeld issue, bestanden. Commentaar, label en PR-tekst zet `ci/review.py` in een aparte job zonder Claude (`review / claude`); alleen die is een verplichte check. Bevat Claude's uitvoer het token of iets wat op een token lijkt, dan wordt niets geplaatst en is de check rood.
 
 Vaste criteria: correctheid (doet het wat het issue vraagt), beveiliging, tests, documentatie, scope ten opzichte van het issue, en inhoudelijk risico. Daarnaast leest Claude de `CLAUDE.md` van de repo en, als die bestaat, `.github/review.md` met extra criteria van die repo.
 
 | Oordeel | Check | Gevolg |
 | --- | --- | --- |
 | OK | Groen | Auto-merge mag door |
-| RISICO | Groen | Label `risico`; bovenaan de PR in gewoon Nederlands wat er verandert, het risico en het advies; second opinion; Michiel merget zelf |
+| RISICO | Groen | Label `risico`; bovenaan de PR in gewoon Nederlands wat er verandert, het risico en het advies; Michiel merget zelf |
 | BLOKKEREND | Rood | Commentaar met wat er eerst moet gebeuren |
 | Geen oordeel | Rood | Fail-closed (bijv. token ontbreekt of verlopen) |
 
-- **Second opinion** draait bij RISICO, bij een security-gevoelige wijziging of als `proces` al `risico` zette. Hij kijkt als aanvaller en blokkeert alleen bij een concreet beveiligingsprobleem.
 - **Zelfde commit** wordt niet opnieuw gereviewd (bijv. na het aanpassen van de PR-tekst): het oordeel uit het eerdere commentaar wordt hergebruikt. Opnieuw laten reviewen: verwijder het review-commentaar en draai de job opnieuw.
 - **Dependabot-PR's** worden overgeslagen (Dependabot kan niet bij het token). Grote sprongen krijgen via de vaste regels toch `risico`.
-- **Tegoed:** elke review gebruikt het Pro-tegoed van Michiel, gedeeld met zijn eigen gebruik van Claude. De review draait daarom pas als de checks groen zijn.
+- **Tegoed:** elke review gebruikt het Pro-tegoed van Michiel, gedeeld met zijn eigen gebruik van Claude. De review draait daarom alleen bij `risico` en pas als de checks groen zijn.
 
 ## Auto-merge
 
@@ -125,12 +118,12 @@ Alle repo's, Settings → Secrets and variables → Actions → New repository s
 
 Alle repo's, Settings → Advanced Security:
 
-- *Dependency graph*: **aan** (nodig voor `checks / dependencies` op openbare repo's)
+- *Dependency graph*: **aan** (nodig voor Dependabot-alerts)
 - *Dependabot alerts* en *Dependabot security updates*: **aan** (WORKFLOW.md §6: beveiligingsupdates direct)
 
 Alleen openbare repo's, extra:
 
-- Settings → Rules → Rulesets: ruleset op `main` met *Restrict deletions*, *Block force pushes*, *Require a pull request before merging* (0 goedkeuringen) en *Require status checks to pass* met de checks hierboven (zonder `automerge` en de `analyse`-jobs).
+- Settings → Rules → Rulesets: ruleset op `main` met *Restrict deletions*, *Block force pushes*, *Require a pull request before merging* (0 goedkeuringen) en *Require status checks to pass* met `checks / basis`, `checks / kwaliteit`, `checks / docker` en `review / claude` (een overgeslagen job telt als geslaagd). Na 04-12: `repo-inrichten.ps1` opnieuw draaien voor openbare repo's, anders wachten PR's op checks die niet meer bestaan.
 - Settings → Advanced Security: *Secret Protection* en *Push protection* aan.
 
 Labels: die uit [`labels.yml`](labels.yml); ongebruikte standaardlabels van GitHub worden verwijderd.
@@ -138,7 +131,7 @@ Labels: die uit [`labels.yml`](labels.yml); ongebruikte standaardlabels van GitH
 ## Versies
 
 - Externe actions zijn gepind op een commit-SHA; Dependabot houdt ze bij (`.github/dependabot.yml`).
-- Semgrep en yamllint staan in `ci/requirements-*.txt`; Dependabot houdt ze bij.
+- yamllint staat in `ci/requirements-lint.txt`; Dependabot houdt het bij.
 - Gitleaks staat met versie en checksum in `checks.yml` en wordt **handmatig** bijgewerkt.
 - Krijgt een privé-repo echte packagebestanden (lockfiles), dan voegen we daar OSV-Scanner toe, omdat `dependency-review-action` op privé-repo's niet werkt.
 

@@ -43,11 +43,9 @@ $ErrorActionPreference = 'Continue'
 $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 
-# Verplichte checks in de ruleset (gelijk aan CHECKS.md).
+# Verplichte checks in de ruleset (gelijk aan CHECKS.md; herzien 04-12).
 $VerplichteChecks = @(
-  'checks / geheimen', 'checks / semgrep', 'checks / dependencies', 'checks / lint',
-  'checks / build', 'checks / test', 'checks / docs', 'checks / docker', 'checks / proces',
-  'review / claude', 'review / second-opinion'
+  'checks / basis', 'checks / kwaliteit', 'checks / docker', 'review / claude'
 )
 $StandaardLabels = @('documentation', 'duplicate', 'enhancement', 'good first issue', 'help wanted',
   'invalid', 'question', 'wontfix', 'accessibility')

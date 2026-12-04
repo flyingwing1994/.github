@@ -30,8 +30,12 @@ class Regels(unittest.TestCase):
     def test_workflows(self):
         self.assertIn(1, vlag([Wijziging("M", ".github/workflows/pr.yml")]))
 
-    def test_verwijderen(self):
-        self.assertIn(2, vlag([Wijziging("D", "docs/oud.md")]))
+    def test_geschrapte_regels_geen_vlag(self):
+        """Sinds 04-12 geen vlag meer voor verwijderen, grote PR's en Claude-instructies/scripts."""
+        for w in (Wijziging("D", "docs/oud.md"), Wijziging("M", "a.js", toegevoegd=900),
+                  Wijziging("M", "CLAUDE.md"), Wijziging("M", "scripts/repo-inrichten.ps1"),
+                  Wijziging("M", "skills/dev-workflow/SKILL.md")):
+            self.assertEqual(vlag([w]), {}, w.pad)
 
     def test_geheimen(self):
         for pad in ("src/auth/login.js", ".env.example", "config/secrets.yaml", "certs/server.key"):
@@ -46,18 +50,6 @@ class Regels(unittest.TestCase):
         for pad in ("Dockerfile", "docker/ha-mcp/docker-compose.yml", "infra/main.tf", "fly.toml"):
             self.assertIn(5, vlag([Wijziging("M", pad)]), pad)
 
-    def test_ai_instructies_en_scripts(self):
-        for pad in ("CLAUDE.md", "web/CLAUDE.md", ".claude/settings.json", "skills/dev-workflow/SKILL.md",
-                    "scripts/repo-inrichten.ps1"):
-            self.assertIn(8, vlag([Wijziging("M", pad)]), pad)
-        for pad in ("docs/scripts.md", "web/src/skills.ts", "README.md"):
-            self.assertNotIn(8, vlag([Wijziging("M", pad)]), pad)
-
-    def test_regels(self):
-        self.assertIn(7, vlag([Wijziging("M", "a.js", toegevoegd=300, verwijderd=101)]))
-        self.assertNotIn(7, vlag([Wijziging("M", "a.js", toegevoegd=300, verwijderd=100)]))
-        self.assertNotIn(7, vlag([Wijziging("M", "package-lock.json", toegevoegd=5000)]))
-
 
 class Packages(unittest.TestCase):
     def test_sprong(self):
@@ -70,7 +62,7 @@ class Packages(unittest.TestCase):
         base = {"package.json": json.dumps({"dependencies": {"react": "^18.2.0"}})}
         head = {"package.json": json.dumps({"dependencies": {"react": "^19.0.0", "zod": "^3.0.0"}})}
         uit = vlag([Wijziging("M", "package.json")], base, head)
-        self.assertEqual(len(uit[6]), 2)
+        self.assertEqual(uit[6], ["versiesprong `react` ^18.2.0 → ^19.0.0 in `package.json`"])  # zod (nieuw) niet
 
     def test_npm_kleine_update(self):
         base = {"package.json": json.dumps({"devDependencies": {"vite": "^5.1.0"}})}
@@ -80,8 +72,7 @@ class Packages(unittest.TestCase):
     def test_requirements(self):
         base = {"requirements.txt": "requests==2.31.0\n"}
         head = {"requirements.txt": "requests==2.32.0\nPyYAML>=6\n"}
-        uit = vlag([Wijziging("M", "requirements.txt")], base, head)
-        self.assertEqual(uit[6], ["nieuw package `pyyaml` in `requirements.txt`"])
+        self.assertEqual(vlag([Wijziging("M", "requirements.txt")], base, head), {})  # nieuw package: geen vlag meer
 
     def test_pyproject(self):
         base = {"pyproject.toml": '[project]\ndependencies = ["httpx>=0.27"]\n'}
