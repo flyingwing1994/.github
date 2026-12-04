@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""Verwerkt het oordeel van de Claude-review en de second opinion. Zie CHECKS.md en WORKFLOW.md §5.
+"""Verwerkt het oordeel van de Claude-review. Zie CHECKS.md en WORKFLOW.md §5.
 
 Claude zelf kan alleen lezen. Dit script zet op basis van Claude's gestructureerde uitvoer
 het PR-commentaar, het label `risico` en het uitlegblok bovenaan de PR.
 
 Gebruik (in GitHub Actions):
-    python review.py vorige  --soort review|second   # eerder oordeel voor dit commit hergebruiken?
-    python review.py verwerk --soort review|second   # oordeel uit $OUTPUT verwerken
+    python review.py vorige  --soort review   # eerder oordeel voor dit commit hergebruiken?
+    python review.py verwerk --soort review   # oordeel uit $OUTPUT verwerken
+
+De second opinion is op 04-12 geschrapt; `--soort` blijft voor bestaande aanroepen.
 
 Omgeving: GH_TOKEN, REPO, PR, HEAD_SHA, en voor `verwerk` OUTPUT (JSON van claude-code-action).
 Exitcode 1 bij BLOKKEREND of als er geen geldig oordeel is (fail-closed).
@@ -21,11 +23,12 @@ import subprocess
 import sys
 
 BOT = "github-actions[bot]"
-OORDELEN = {"review": {"OK", "RISICO", "BLOKKEREND"}, "second": {"OK", "BLOKKEREND"}}
-TITELS = {"review": "Claude-review", "second": "Second opinion (beveiliging)"}
+OORDELEN = {"review": {"OK", "RISICO", "BLOKKEREND"}}
+TITELS = {"review": "Claude-review"}
 BLOK_START = "<!-- claude-risico:start -->"
 BLOK_EIND = "<!-- claude-risico:end -->"
-RE_MARKER = re.compile(r"<!-- claude-(review|second) sha=([0-9a-f]+) oordeel=([A-Z]+) tweede=(true|false) -->")
+# `tweede=` stond in commentaren van vóór 04-12; wordt nog herkend, niet meer geschreven.
+RE_MARKER = re.compile(r"<!-- claude-(review) sha=([0-9a-f]+) oordeel=([A-Z]+)(?: tweede=(?:true|false))? -->")
 
 
 # --------------------------------------------------------------------------- GitHub
@@ -89,11 +92,11 @@ def met_blok(body: str, blok: str) -> str:
     return blok + "\n\n" + body
 
 
-def commentaar(soort: str, o: dict, sha: str, tweede: bool) -> str:
+def commentaar(soort: str, o: dict, sha: str) -> str:
     oordeel = o["oordeel"]
     icoon = {"OK": "✅", "RISICO": "⚠️", "BLOKKEREND": "❌"}[oordeel]
     regels = [
-        f"<!-- claude-{soort} sha={sha} oordeel={oordeel} tweede={'true' if tweede else 'false'} -->",
+        f"<!-- claude-{soort} sha={sha} oordeel={oordeel} -->",
         f"## {TITELS[soort]}: {icoon} {oordeel}",
         "",
         f"_Commit `{sha[:7]}`_",
@@ -105,8 +108,6 @@ def commentaar(soort: str, o: dict, sha: str, tweede: bool) -> str:
         regels += ["### Bevindingen", "", schoon(o["bevindingen"]), ""]
     if oordeel == "BLOKKEREND" and o.get("advies"):
         regels += ["### Wat moet er gebeuren", "", schoon(o["advies"], 1500), ""]
-    if soort == "review" and tweede:
-        regels += ["_Second opinion (beveiliging) volgt._", ""]
     regels += ["---", "_Automatische review door Claude via [Claude Code](https://claude.ai/code)._"]
     return "\n".join(regels)
 
@@ -124,7 +125,7 @@ def vorige(soort: str) -> int:
     _, m = eigen_commentaar(commentaren(repo, pr), soort)
     if m and m.group(2) == sha:
         print(f"Dit commit is al beoordeeld: {m.group(3)}. Oordeel wordt hergebruikt.")
-        schrijf("GITHUB_OUTPUT", f"hergebruik=true\noordeel={m.group(3)}\ntweede={m.group(4)}\n")
+        schrijf("GITHUB_OUTPUT", f"hergebruik=true\noordeel={m.group(3)}\n")
     else:
         schrijf("GITHUB_OUTPUT", "hergebruik=false\n")
     return 0  # het eventuele falen bij BLOKKEREND doet de verwerk-job
@@ -153,16 +154,12 @@ def verwerk(soort: str) -> int:
         print("::error::Geen geldig oordeel van Claude: check faalt (fail-closed).")
         return 1
 
-    tweede = False
-    if soort == "review":
-        labels = {l["name"] for l in gh(f"repos/{repo}/issues/{pr}/labels")}
-        tweede = o["oordeel"] == "RISICO" or bool(o.get("beveiligingsgevoelig")) or "risico" in labels
-        if o["oordeel"] == "RISICO":
-            gh(f"repos/{repo}/issues/{pr}/labels", data={"labels": ["risico"]})
-            body = gh(f"repos/{repo}/pulls/{pr}")["body"] or ""
-            gh("-X", "PATCH", f"repos/{repo}/pulls/{pr}", data={"body": met_blok(body, risicoblok(o))})
+    if o["oordeel"] == "RISICO":
+        gh(f"repos/{repo}/issues/{pr}/labels", data={"labels": ["risico"]})
+        body = gh(f"repos/{repo}/pulls/{pr}")["body"] or ""
+        gh("-X", "PATCH", f"repos/{repo}/pulls/{pr}", data={"body": met_blok(body, risicoblok(o))})
 
-    tekst = commentaar(soort, o, sha, tweede)
+    tekst = commentaar(soort, o, sha)
     bestaand, _ = eigen_commentaar(commentaren(repo, pr), soort)
     if bestaand:
         gh("-X", "PATCH", f"repos/{repo}/issues/comments/{bestaand['id']}", data={"body": tekst})
@@ -171,14 +168,14 @@ def verwerk(soort: str) -> int:
 
     print(tekst)
     schrijf("GITHUB_STEP_SUMMARY", tekst + "\n")
-    schrijf("GITHUB_OUTPUT", f"oordeel={o['oordeel']}\ntweede={'true' if tweede else 'false'}\n")
+    schrijf("GITHUB_OUTPUT", f"oordeel={o['oordeel']}\n")
     return 1 if o["oordeel"] == "BLOKKEREND" else 0
 
 
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("actie", choices=["vorige", "verwerk"])
-    p.add_argument("--soort", choices=["review", "second"], required=True)
+    p.add_argument("--soort", choices=["review"], required=True)
     a = p.parse_args()
     return vorige(a.soort) if a.actie == "vorige" else verwerk(a.soort)
 
