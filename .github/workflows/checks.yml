@@ -1,4 +1,9 @@
 # Centrale checks voor elke PR, aangeroepen door alle repo's. Zie CHECKS.md en WORKFLOW.md §4.
+# Herzien 04-12 (Michiel: alleen wat nodig is voor projecten op de eigen thuisserver):
+#   basis     = geheimen (gitleaks) + vaste risicoregels; issue-koppeling is alleen een waarschuwing
+#   kwaliteit = YAML-lint + lint/build/test in één job; Markdown-links alleen als waarschuwing
+#   docker    = image bouwen, alleen als Dockerfile/compose/dependencies wijzigen
+# Geschrapt: semgrep, dependency-review (Dependabot-alerts dekken dit), lint/build/test als aparte runners.
 # Wijzigingen hier krijgen altijd het label `risico` (regel 1): Michiel merget zelf.
 name: Checks
 
@@ -51,13 +56,15 @@ env:
   CENTRAL_REF: ${{ inputs.central-ref }}
 
 jobs:
-  geheimen:
-    name: geheimen
+  basis:
+    name: basis
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read
+      pull-requests: write
+      issues: write
     env:
       GITLEAKS_VERSION: 8.30.1
       GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
@@ -80,86 +87,50 @@ jobs:
         run: |
           "$RUNNER_TEMP/gitleaks" git --no-banner --redact --verbose \
             --log-opts="--no-merges ${BASE}..${HEAD}" .
-
-  semgrep:
-    name: semgrep
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
       - name: Centrale scripts ophalen
         run: |
           git init -q "$RUNNER_TEMP/central"
           git -C "$RUNNER_TEMP/central" fetch -q --depth 1 "$CENTRAL_REPO" "$CENTRAL_REF"
           git -C "$RUNNER_TEMP/central" checkout -q FETCH_HEAD
-      - name: Semgrep installeren
-        run: |
-          python3 -m venv "$RUNNER_TEMP/venv"
-          "$RUNNER_TEMP/venv/bin/pip" install -q -r "$RUNNER_TEMP/central/ci/requirements-semgrep.txt"
-      - name: Scannen (alleen nieuwe bevindingen; ERROR blokkeert)
+      - name: Vaste risicoregels (issue-koppeling = waarschuwing)
+        id: r
+        if: always()
         env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
           BASE: ${{ github.event.pull_request.base.sha }}
-        run: |
-          set +e
-          "$RUNNER_TEMP/venv/bin/semgrep" scan --config p/default --metrics=off \
-            --baseline-commit "$BASE" --json --output "$RUNNER_TEMP/semgrep.json" --quiet
-          code=$?
-          set -e
-          if [ "$code" -ne 0 ] || [ ! -s "$RUNNER_TEMP/semgrep.json" ]; then
-            echo "::error::Semgrep stopte met code $code; scan niet betrouwbaar."
-            exit 1
-          fi
-          python3 "$RUNNER_TEMP/central/ci/semgrep_samenvatting.py" "$RUNNER_TEMP/semgrep.json"
-
-  dependencies:
-    name: dependencies
-    # Alleen openbare repo's: op privé-repo's vereist dit betaalde GitHub Advanced Security.
-    if: github.event_name == 'pull_request' && github.event.repository.visibility == 'public'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      pull-requests: write
-    steps:
-      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
-        with:
-          fail-on-severity: moderate
-          comment-summary-in-pr: on-failure
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: python3 "$RUNNER_TEMP/central/ci/risico.py" --base "$BASE" --head "$HEAD"
+      - name: Label risico zetten
+        if: always() && steps.r.outputs.risico == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: gh api "repos/$REPO/issues/$PR/labels" -f "labels[]=risico" --silent
 
   kwaliteit:
-    name: ${{ matrix.stap }}
+    name: kwaliteit
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        stap: [lint, build, test]
     env:
-      STAP: ${{ matrix.stap }}
       INSTALL: ${{ inputs.install }}
-      # Direct op naam ophalen: met 'a && x || b && y || z' valt een leeg veld door naar het volgende.
-      CMD: ${{ inputs[matrix.stap] }}
+      LINT: ${{ inputs.lint }}
+      BUILD: ${{ inputs.build }}
+      TEST: ${{ inputs.test }}
       TESTS_VERPLICHT: ${{ inputs.tests-verplicht }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Centrale scripts ophalen
-        if: matrix.stap == 'lint'
         run: |
           git init -q "$RUNNER_TEMP/central"
           git -C "$RUNNER_TEMP/central" fetch -q --depth 1 "$CENTRAL_REPO" "$CENTRAL_REF"
           git -C "$RUNNER_TEMP/central" checkout -q FETCH_HEAD
       - name: YAML-lint (altijd)
-        if: matrix.stap == 'lint'
         run: |
           python3 -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/pip" install -q -r "$RUNNER_TEMP/central/ci/requirements-lint.txt"
@@ -169,46 +140,40 @@ jobs:
           fi
           "$RUNNER_TEMP/venv/bin/yamllint" "${config[@]}" -f github .
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        if: inputs.node-version != '' && env.CMD != ''
+        if: inputs.node-version != ''
         with:
           node-version: ${{ inputs.node-version }}
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        if: inputs.python-version != '' && env.CMD != ''
+        if: inputs.python-version != ''
         with:
           python-version: ${{ inputs.python-version }}
       - name: Afhankelijkheden installeren
-        if: env.INSTALL != '' && env.CMD != ''
+        if: env.INSTALL != ''
         run: eval "$INSTALL"
-      - name: Uitvoeren
+      - name: Lint
+        if: env.LINT != ''
+        run: eval "$LINT"
+      - name: Build
+        if: env.BUILD != ''
+        run: eval "$BUILD"
+      - name: Test
         run: |
-          if [ -n "$CMD" ]; then
-            eval "$CMD"
-          elif [ "$STAP" = test ] && [ "$TESTS_VERPLICHT" = true ]; then
+          if [ -n "$TEST" ]; then
+            eval "$TEST"
+          elif [ "$TESTS_VERPLICHT" = true ]; then
             echo "::error::Tests zijn verplicht voor deze repo, maar er is geen test-commando ingesteld."
             exit 1
-          elif [ "$STAP" = test ]; then
-            echo "::warning::Nog geen tests ingesteld. Maak een testbasis-issue (WORKFLOW.md §4)."
-            echo "⚠️ Nog geen tests ingesteld; maak een testbasis-issue." >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "Geen $STAP-commando ingesteld; overgeslagen."
+            echo "::warning::Nog geen tests ingesteld."
+            echo "⚠️ Nog geen tests ingesteld." >> "$GITHUB_STEP_SUMMARY"
           fi
-
-  docs:
-    name: docs
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Interne links in Markdown controleren
-        if: hashFiles('**/*.md') != ''
+      - name: Interne links in Markdown (waarschuwing)
+        if: always() && hashFiles('**/*.md') != ''
+        continue-on-error: true
         uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
         with:
           args: --offline --no-progress --exclude-path node_modules './**/*.md'
-          fail: true
+          fail: false
           jobSummary: true
 
   docker:
@@ -224,47 +189,21 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: inputs.docker-build
         with:
+          fetch-depth: 0
           persist-credentials: false
-      - name: Image bouwen (zonder push)
+      - name: Image bouwen (zonder push), alleen bij Dockerfile/compose/dependencies
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           if [ "$DOCKER_BUILD" != true ]; then
             echo "Geen Docker-build ingesteld; overgeslagen."
             exit 0
           fi
+          if ! git diff --name-only "$BASE...$HEAD" | grep -qiE '(^|/)(Dockerfile[^/]*|\.dockerignore|compose[^/]*\.ya?ml|docker-compose[^/]*\.ya?ml|package(-lock)?\.json|pnpm-lock\.yaml|yarn\.lock|requirements[^/]*\.txt|pyproject\.toml|poetry\.lock|uv\.lock)$'; then
+            echo "Geen Dockerfile, compose of dependencies gewijzigd; build/test dekken de code. Overgeslagen."
+            echo "Docker-build overgeslagen: geen Dockerfile/compose/dependencies gewijzigd." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           docker build --pull --tag ci-controle:pr "$DOCKER_CONTEXT"
           echo "✅ Docker-image bouwt (\`$DOCKER_CONTEXT\`)." >> "$GITHUB_STEP_SUMMARY"
-
-  proces:
-    name: proces
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      pull-requests: write
-      issues: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Centrale scripts ophalen
-        run: |
-          git init -q "$RUNNER_TEMP/central"
-          git -C "$RUNNER_TEMP/central" fetch -q --depth 1 "$CENTRAL_REPO" "$CENTRAL_REF"
-          git -C "$RUNNER_TEMP/central" checkout -q FETCH_HEAD
-      - name: Issue-koppeling en vaste risicoregels
-        id: r
-        env:
-          PR_BODY: ${{ github.event.pull_request.body }}
-          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
-          BASE: ${{ github.event.pull_request.base.sha }}
-          HEAD: ${{ github.event.pull_request.head.sha }}
-        run: python3 "$RUNNER_TEMP/central/ci/risico.py" --base "$BASE" --head "$HEAD"
-      - name: Label risico zetten
-        if: always() && steps.r.outputs.risico == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          PR: ${{ github.event.pull_request.number }}
-        run: gh api "repos/$REPO/issues/$PR/labels" -f "labels[]=risico" --silent

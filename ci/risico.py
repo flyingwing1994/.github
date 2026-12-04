@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Proces-check voor PR's: issue-koppeling en de vaste risicoregels (1-8) uit WORKFLOW.md §5.
+"""Proces-check voor PR's: issue-koppeling en de vaste risicoregels uit WORKFLOW.md §5.
+
+Herzien 04-12: alleen regels die op een thuisserver echt iets kapot kunnen maken (1, 3, 4, 5 en
+regel 6 alleen nog voor grote versiesprongen). Geschrapt: verwijderen (2), >400 regels (7),
+Claude-instructies/beheerscripts (8) en nieuwe packages. Issue-koppeling is een waarschuwing.
 
 Gebruik (lokaal of in GitHub Actions, vanuit de root van de repo die de PR bevat):
     python risico.py --base BASE_SHA --head HEAD_SHA
@@ -10,8 +14,8 @@ De PR-tekst en -auteur komen uit de omgevingsvariabelen PR_BODY en PR_AUTHOR
 Uitkomst:
 - Uitleg in de log en, in Actions, in de job-samenvatting.
 - GITHUB_OUTPUT krijgt `risico=true|false`.
-- Exitcode 1 als de issue-koppeling ontbreekt. Een risicovlag laat de check NIET falen;
-  die blokkeert alleen de auto-merge (via het label `risico`).
+- Exitcode altijd 0: een ontbrekende issue-koppeling is een waarschuwing, een risicovlag
+  blokkeert alleen de auto-merge (via het label `risico`).
 
 Alleen de standaardbibliotheek (Python 3.11+).
 """
@@ -27,15 +31,7 @@ import tomllib
 from dataclasses import dataclass
 from typing import Callable
 
-MAX_REGELS = 400
 
-# Lockfiles tellen niet mee voor regel 7: ze groeien mee met elke package-update.
-LOCKFILES = {
-    "package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "bun.lockb",
-    "poetry.lock", "uv.lock", "Pipfile.lock", "Cargo.lock", "go.sum", "composer.lock", "Gemfile.lock",
-}
-
-# Bots die geen issue hoeven te koppelen.
 BOTS = {"dependabot[bot]", "github-actions[bot]"}
 
 RE_ISSUE = re.compile(
@@ -60,18 +56,12 @@ RE_INFRA = re.compile(
     re.IGNORECASE,
 )
 
-# Regel 8: instructies voor Claude en beheerscripts.
-RE_AI = re.compile(r"(^|/)(CLAUDE\.md|AGENTS\.md)$|(^|/)\.claude/|^skills/|^scripts/", re.IGNORECASE)
-
 REGELS = {
     1: "raakt `.github/workflows/`",
-    2: "verwijdert bestanden of mappen",
     3: "raakt geheimen, auth of login",
     4: "raakt database-schema's of migraties",
     5: "raakt deploy- of infraconfig",
-    6: "nieuwe packages of grote versiesprongen",
-    7: f"meer dan {MAX_REGELS} gewijzigde regels (lockfiles niet meegeteld)",
-    8: "raakt instructies voor Claude of beheerscripts (`CLAUDE.md`, `.claude/`, `skills/`, `scripts/`)",
+    6: "grote versiesprong van een package",
 }
 
 
@@ -166,9 +156,7 @@ def package_bevindingen(w: Wijziging, lees_base: Callable[[str], str], lees_head
     nieuw = lezer(lees_head(w.pad))
     uit: list[str] = []
     for naam, versie in sorted(nieuw.items()):
-        if naam not in oud:
-            uit.append(f"nieuw package `{naam}` in `{w.pad}`")
-        elif is_sprong(oud[naam], versie):
+        if naam in oud and is_sprong(oud[naam], versie):
             uit.append(f"versiesprong `{naam}` {oud[naam]} → {versie} in `{w.pad}`")
     return uit
 
@@ -185,27 +173,18 @@ def beoordeel(
     def zet(regel: int, reden: str) -> None:
         vlag.setdefault(regel, []).append(reden)
 
-    totaal = 0
     for w in wijzigingen:
         paden = [w.pad] + ([w.oud_pad] if w.oud_pad else [])
         if any(p.startswith(".github/workflows/") for p in paden):
             zet(1, f"`{w.pad}`")
-        if w.status == "D":
-            zet(2, f"`{w.pad}`")
         if any(RE_GEHEIM.search(p) for p in paden):
             zet(3, f"`{w.pad}`")
         if any(RE_DATABASE.search(p) for p in paden):
             zet(4, f"`{w.pad}`")
         if any(RE_INFRA.search(p) for p in paden):
             zet(5, f"`{w.pad}`")
-        if any(RE_AI.search(p) for p in paden):
-            zet(8, f"`{w.pad}`")
         for reden in package_bevindingen(w, lees_base, lees_head):
             zet(6, reden)
-        if w.pad.rsplit("/", 1)[-1] not in LOCKFILES:
-            totaal += w.toegevoegd + w.verwijderd
-    if totaal > MAX_REGELS:
-        zet(7, f"{totaal} regels")
     return vlag
 
 
@@ -271,7 +250,8 @@ def main() -> int:
     if issue_ok:
         regels.append("✅ Issue-koppeling aanwezig" + (" (bot, niet nodig)" if auteur in BOTS else "") + ".")
     else:
-        regels.append("❌ Geen issue-koppeling. Zet `Closes #<nr>` in de PR-beschrijving.")
+        regels.append("⚠️ Geen issue-koppeling (`Closes #<nr>`); het bord wordt dan niet bijgewerkt.")
+        print("::warning::Geen issue-koppeling in de PR-beschrijving (Closes #nr).")
     regels.append("")
     if vlag:
         regels.append("⚠️ **Risicovlag**: label `risico` gezet. Michiel merget zelf.")
@@ -289,7 +269,7 @@ def main() -> int:
     print(tekst)
     schrijf("GITHUB_STEP_SUMMARY", tekst)
     schrijf("GITHUB_OUTPUT", f"risico={'true' if vlag else 'false'}\n")
-    return 0 if issue_ok else 1
+    return 0
 
 
 if __name__ == "__main__":

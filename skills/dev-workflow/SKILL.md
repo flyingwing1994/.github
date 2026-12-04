@@ -40,9 +40,9 @@ Taal: Nederlands. Conventional-Commits-voorvoegsels in het Engels.
 
 ## 3. Checks, risico, mergen
 
-- Elke PR draait de centrale checks, daarna de Claude-review. Zie CHECKS.md.
-- Label `risico` (vaste regels of Claude-review) → Michiel merget zelf. Claude zet nooit zelf een uitlegblok in de PR; dat doet de review.
-- Geen vlag en alles groen → automatisch gemerged (squash). **Claude merget nooit zelf.**
+- Elke PR draait de centrale checks (sinds 04-12: `basis`, `kwaliteit`, `docker`; ±1–2 min). De Claude-review draait alleen bij het label `risico`. Zie CHECKS.md.
+- Zie je zelf iets riskants dat de vaste regels niet vangen (login-/auth-code, iets wat data kan wissen, netwerk/open poorten), zet dan zelf het label `risico` en noem waarom in de PR.
+- Label `risico` (vaste regels, Claude zelf of de review) → Michiel merget zelf. Zonder `risico` en met groene checks: auto-merge; blijft die hangen, merget Claude zelf (squash). Claude zet nooit zelf een uitlegblok in de PR; dat doet de review.
 - Faalt een check: oorzaak zoeken en oplossen in dezelfde branch. Nooit een test overslaan of uitzetten om groen te krijgen.
 
 ## 4. Overzicht (alleen op verzoek)

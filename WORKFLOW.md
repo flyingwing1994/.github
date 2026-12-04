@@ -51,13 +51,15 @@ Het overzicht (in review, urgent, top van Gepland) geeft Claude alleen op verzoe
 
 ## 4. Checks op elke PR
 
+_Herzien 04-12: alleen wat nodig is voor projecten op de eigen thuisserver. Snel groen en automatisch mergen is de norm; een check die vaak vals alarm geeft, hoort er niet in._
+
 | Groep | Checks |
 | --- | --- |
-| Veiligheid | Geheimen-scan, Semgrep, dependency-check, security-onderdeel in Claude-review |
-| Kwaliteit | Lint/format, build, Claude-review |
-| Documentatie | README of juiste doc bijgewerkt; inhoud gecontroleerd door Claude |
-| Testen | Tests draaien; nieuwe features en bugfixes hebben tests |
-| Proces | Issue-koppeling, vaste risicoregels |
+| Veiligheid | Geheimen-scan (Gitleaks); kwetsbare packages via Dependabot-alerts, niet in de PR |
+| Kwaliteit | YAML-lint, lint/format, build, tests – in één job |
+| Server | Docker-image bouwen, alleen als Dockerfile, compose of dependencies wijzigen |
+| Proces | Vaste risicoregels; issue-koppeling en Markdown-links alleen als waarschuwing |
+| Review | Claude-review alleen bij het label `risico` |
 
 - **Tests:** verplicht in code-repo's, na eenmalig een testbasis-issue per repo (tot dan alleen waarschuwing). Config/docs-repo's: automatische checks (YAML, HA-config, links) plus een verplicht "zo getest"-blok.
 - Repo's roepen de centrale checks aan en kunnen eigen checks toevoegen. Technische uitwerking: [`CHECKS.md`](CHECKS.md).
@@ -66,24 +68,21 @@ Het overzicht (in review, urgent, top van Gepland) geeft Claude alleen op verzoe
 
 Een PR krijgt het label `risico` als **een** van deze twee iets vindt:
 
-**Vaste regels** — de PR raakt:
+**Vaste regels** — de PR raakt (nummers blijven gelijk; 2, 7 en 8 zijn op 04-12 geschrapt):
 1. `.github/workflows/`
-2. het verwijderen van bestanden of mappen
 3. geheimen, auth of login
 4. database-schema's of migraties
 5. deploy- of infraconfig (Dockerfile, compose, tunnel, netwerk)
-6. nieuwe packages of grote versiesprongen
-7. meer dan 400 gewijzigde regels
-8. instructies voor Claude of beheerscripts (`CLAUDE.md`, `.claude/`, `skills/`, `scripts/`)
+6. grote versiesprongen van packages (een nieuw package alleen is geen vlag meer)
 
-**Claude-review** — inhoudelijk oordeel op vaste criteria.
+**Claude zelf** — zet `risico` als hij bij het werk iets riskants ziet dat de regels niet vangen (bijv. login-code in een gewoon bestand). Alleen dan draait de Claude-review.
 
 | Situatie | Wat gebeurt er |
 | --- | --- |
-| Geen vlag, alles groen | Automatisch gemerged |
-| Wel een vlag | Michiel merget zelf. Claude zet bovenaan de PR in gewoon Nederlands wat er verandert, wat het risico is en wat Claude adviseert. Code lezen is niet nodig. |
+| Geen vlag, checks groen | Automatisch gemerged (of door Claude), meestal binnen 1–2 minuten |
+| Wel een vlag | Claude-review draait en zet bovenaan de PR in gewoon Nederlands wat er verandert, wat het risico is en wat Claude adviseert. Michiel merget zelf. Code lezen is niet nodig. |
 
-**Second opinion:** een tweede Claude-ronde gericht op beveiliging, alleen bij een vlag of een security-gevoelige wijziging. (GitHub Models, het eerdere plan, is op 30-07-2026 door GitHub gestopt.)
+De second opinion is op 04-12 geschrapt: bij een vlag beslist Michiel toch zelf.
 
 ## 6. Dependencies
 
