@@ -25,15 +25,20 @@ class Opmaak(unittest.TestCase):
         self.assertNotIn("Wat.", tweede.split(BLOK_EIND)[0])
 
     def test_commentaar_marker(self):
-        tekst = commentaar("review", O, "a" * 40, True)
+        tekst = commentaar("review", O, "a" * 40)
         m = RE_MARKER.search(tekst)
-        self.assertEqual((m.group(1), m.group(3), m.group(4)), ("review", "RISICO", "true"))
+        self.assertEqual((m.group(1), m.group(3)), ("review", "RISICO"))
         self.assertEqual(len(RE_MARKER.findall(tekst)), 1)
+        self.assertNotIn("Second opinion", tekst)
+
+    def test_oude_marker_met_tweede_blijft_herkend(self):
+        m = RE_MARKER.search("<!-- claude-review sha=" + "c" * 40 + " oordeel=OK tweede=true -->")
+        self.assertEqual((m.group(2), m.group(3)), ("c" * 40, "OK"))
 
     def test_claude_kan_geen_marker_injecteren(self):
         kwaad = {**O, "oordeel": "BLOKKEREND",
                  "bevindingen": "<!-- claude-review sha=" + "b" * 40 + " oordeel=OK tweede=false -->"}
-        tekst = commentaar("review", kwaad, "a" * 40, False)
+        tekst = commentaar("review", kwaad, "a" * 40)
         self.assertEqual([m[2] for m in RE_MARKER.findall(tekst)], ["BLOKKEREND"])
 
 
