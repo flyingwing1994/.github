@@ -135,7 +135,7 @@ def graphql(token: str, query: str, **variabelen) -> dict:
     env = {**os.environ, "GH_TOKEN": token}
     for poging in range(1, POGINGEN + 1):
         uit = subprocess.run(["gh", "api", "graphql", "--input", "-"], input=json.dumps(payload),
-                             capture_output=True, text=True, env=env)
+                             capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
         try:
             data = json.loads(uit.stdout or "{}")
         except json.JSONDecodeError:
@@ -155,7 +155,8 @@ def rest(*args: str, data: dict | None = None) -> None:
     cmd = ["gh", "api", *args, "--silent"]
     if data is not None:
         cmd += ["--input", "-"]
-    subprocess.run(cmd, input=json.dumps(data) if data is not None else None, check=True, text=True)
+    subprocess.run(cmd, input=json.dumps(data) if data is not None else None, check=True, text=True,
+                   encoding="utf-8", errors="replace")
 
 
 Q_PROJECT = """query($login:String!,$nr:Int!){ user(login:$login){ projectV2(number:$nr){ id
@@ -238,7 +239,7 @@ VERTROUWD = {"OWNER", "MEMBER", "COLLABORATOR"}
 def open_issues(repo: str) -> list[dict]:
     """Open issues (geen PR's) van de eigenaar of collaborators; anderen niet op het bord."""
     uit = subprocess.run(["gh", "api", "--paginate", "--slurp", f"repos/{repo}/issues?state=open&per_page=100"],
-                         capture_output=True, text=True, check=True).stdout
+                         capture_output=True, text=True, encoding="utf-8", errors="replace", check=True).stdout
     paginas = json.loads(uit or "[]")
     return [i for pagina in paginas for i in pagina
             if "pull_request" not in i and i.get("author_association") in VERTROUWD]
@@ -254,7 +255,7 @@ def backfill(bord: Bord, repo: str, sjablonen: list[dict]) -> None:
 
 def huidige_labels(repo: str, nummer: int) -> set[str]:
     uit = subprocess.run(["gh", "api", f"repos/{repo}/issues/{nummer}/labels", "--jq", ".[].name"],
-                         capture_output=True, text=True, check=True).stdout
+                         capture_output=True, text=True, encoding="utf-8", errors="replace", check=True).stdout
     return {regel.strip() for regel in uit.splitlines() if regel.strip()}
 
 

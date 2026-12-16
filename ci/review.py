@@ -37,7 +37,7 @@ def gh(*args: str, data: dict | None = None) -> object:
     if data is not None:
         cmd += ["--input", "-"]
     uit = subprocess.run(cmd, input=json.dumps(data) if data is not None else None,
-                         check=True, capture_output=True, text=True).stdout
+                         check=True, capture_output=True, text=True, encoding="utf-8", errors="replace").stdout
     return json.loads(uit) if uit.strip() else None
 
 
