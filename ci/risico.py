@@ -194,15 +194,27 @@ def heeft_issue(body: str) -> bool:
 
 # --------------------------------------------------------------------------- git
 def git(*args: str) -> str:
-    return subprocess.run(["git", *args], check=True, capture_output=True, text=True).stdout
+    return subprocess.run(
+        ["git", *args], check=True, capture_output=True, text=True, encoding="utf-8", errors="replace"
+    ).stdout
+
+
+def decodeer(ruw: bytes) -> str:
+    """Decode bestandsinhoud uit git; UTF-16 met BOM (bijv. een oude requirements.txt) blijft leesbaar."""
+    if ruw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return ruw.decode("utf-16", errors="replace")
+    if ruw.startswith(b"\xef\xbb\xbf"):
+        return ruw.decode("utf-8-sig", errors="replace")
+    return ruw.decode("utf-8", errors="replace")
 
 
 def lees(sha: str) -> Callable[[str], str]:
     def _lees(pad: str) -> str:
         try:
-            return git("show", f"{sha}:{pad}")
+            ruw = subprocess.run(["git", "show", f"{sha}:{pad}"], check=True, capture_output=True).stdout
         except subprocess.CalledProcessError:
             return ""
+        return decodeer(ruw)
     return _lees
 
 
