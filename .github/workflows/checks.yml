@@ -184,7 +184,8 @@ jobs:
       contents: read
     env:
       DOCKER_BUILD: ${{ inputs.docker-build }}
-      DOCKER_CONTEXT: ${{ inputs.docker-context }}
+      # Niet DOCKER_CONTEXT noemen: die naam is van de Docker-CLI zelf.
+      BOUW_MAP: ${{ inputs.docker-context }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: inputs.docker-build
@@ -205,5 +206,5 @@ jobs:
             echo "Docker-build overgeslagen: geen Dockerfile/compose/dependencies gewijzigd." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          docker build --pull --tag ci-controle:pr "$DOCKER_CONTEXT"
-          echo "✅ Docker-image bouwt (\`$DOCKER_CONTEXT\`)." >> "$GITHUB_STEP_SUMMARY"
+          docker build --pull --tag ci-controle:pr "$BOUW_MAP"
+          echo "✅ Docker-image bouwt (\`$BOUW_MAP\`)." >> "$GITHUB_STEP_SUMMARY"
