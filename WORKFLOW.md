@@ -107,4 +107,6 @@ Waar Claude werkt maakt voor de checks niet uit: beide pushen een branch en open
 | Regels | `CLAUDE.md` van de repo | globale `CLAUDE.md` + skill `dev-workflow` + `CLAUDE.md` van de repo |
 | Gebruiken voor | yaniv-scorekeeper, fotospel, feest, gopro-pipeline, .github | homelab-config, klipper-config |
 
+**De pc mag slapen.** Heeft werk vanaf afstand de pc nodig (niet-gecommit werk, of iets dat alleen daar staat), doe het dan via de computer `lxc-claude` (op claude.ai te kiezen): die wekt de pc, houdt hem wakker en kan bij de map met projecten (alleen bestanden, geen programma's of git op de pc). Een gewone cloudsessie kan niet bij de pc: kies `lxc-claude`, of maak een issue met label `lokaal`. Uitleg: `docs/claude-lxc.md` in homelab-config.
+
 Daarom krijgt elke repo in zijn eigen `CLAUDE.md` de regel: *"Volg `WORKFLOW.md` en `skills/dev-workflow/SKILL.md` uit flyingwing1994/.github."* Zo gelden de afspraken in beide soorten sessies.

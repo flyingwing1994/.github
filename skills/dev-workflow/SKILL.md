@@ -20,6 +20,8 @@ Taal: Nederlands. Conventional-Commits-voorvoegsels in het Engels.
 - Repo-instellingen en secrets kan Claude niet wijzigen: laat Michiel `scripts/repo-inrichten.ps1 -Repos <naam>` uit `flyingwing1994/.github` draaien (zie CHECKS.md, Instellingen per repo).
 - De `CLAUDE.md` van een repo kan aanvullende afspraken hebben (bijv. homelab-config: harde kaders, schrijfroute). Volg die ook; bij tegenspraak: eerst Michiel vragen.
 
+- Heeft werk vanaf afstand de slapende pc nodig: via de computer `lxc-claude`. Een gewone cloudsessie kan niet bij de pc: issue met label `lokaal` (WORKFLOW.md §8).
+
 ## 1. Idee of bug → issue
 
 1. Triage: vraag door tot het sjabloon gevuld is: wanneer klaar (vaste datum?), gevolg als het niet gebeurt, voor wie (Michiel, Shirley, vrienden, gasten), workaround?
