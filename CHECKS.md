@@ -60,6 +60,7 @@ runs-on: ${{ github.event.repository.private && vars.RUNNER || 'ubuntu-latest' }
 - Eigen jobs van een privé-repo gebruiken **dezelfde regel**. Nooit een kale `ubuntu-latest`, en geen `windows-latest` of `macos-latest`.
 - Aanzetten: `gh variable set RUNNER --body thuis -R flyingwing1994/<repo>`. Terug: `gh variable delete RUNNER -R flyingwing1994/<repo>`. Een nieuwe privé-repo moet ook in de lijst op de runner staan, anders blijven jobs wachten.
 - Een openbare repo komt nooit op de eigen runner: vreemde code hoort niet op het thuisnetwerk. Wordt een privé-repo openbaar, haal hem dan ook uit de lijst op de runner.
+- De runner moet **elke job in een nieuwe, weggegooide omgeving** draaien, met een eigen Docker en zonder toegang tot het thuisnetwerk. Anders kan een kwaadaardig package uit de ene job bij de tokens van de volgende.
 - Staat de server uit, dan wachten de jobs (GitHub breekt ze na 24 uur af). Daarna: *Re-run all jobs*.
 - Houd het budget voor Actions op $0: dan kan een vergeten job nooit geld kosten.
 
