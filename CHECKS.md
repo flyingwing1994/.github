@@ -9,6 +9,8 @@ Hoe de checks uit [WORKFLOW.md §4 en §5](WORKFLOW.md#4-checks-op-elke-pr) tech
 3. Eigen checks van de repo (zoals de HA-checks van homelab-config) komen als extra job in hetzelfde bestand, en in de `needs` van `automerge`.
 4. Zet de repo-instellingen (zie [Instellingen per repo](#instellingen-per-repo)).
 
+Titel of tekst van een PR aanpassen start de checks en de review niet opnieuw en breekt een lopende run niet af; alleen een andere basisbranch doet dat wel (`edited` in `pr.yml`). Eigen jobs zonder `needs: [checks]` krijgen daarvoor dezelfde `if` als `checks`.
+
 De repo verwijst naar `@main`. Een wijziging aan de centrale checks geldt dus meteen overal; zo'n PR krijgt altijd het label `risico` en wordt eerst op een testbranch van yaniv-scorekeeper geprobeerd.
 
 ## Invoervelden
@@ -89,7 +91,7 @@ Vaste criteria: correctheid (doet het wat het issue vraagt), beveiliging, tests,
 | BLOKKEREND | Rood | Commentaar met wat er eerst moet gebeuren |
 | Geen oordeel | Rood | Fail-closed (bijv. token ontbreekt of verlopen) |
 
-- **Zelfde commit** wordt niet opnieuw gereviewd (bijv. na het aanpassen van de PR-tekst): het oordeel uit het eerdere commentaar wordt hergebruikt. Opnieuw laten reviewen: verwijder het review-commentaar en draai de job opnieuw.
+- **Zelfde commit** wordt niet opnieuw gereviewd (bijv. na het wisselen van de basisbranch): het oordeel uit het eerdere commentaar wordt hergebruikt. Opnieuw laten reviewen: verwijder het review-commentaar en draai de job opnieuw.
 - **Dependabot-PR's** worden overgeslagen (Dependabot kan niet bij het token). Grote sprongen krijgen via de vaste regels toch `risico`.
 - **Tegoed:** elke review gebruikt het Pro-tegoed van Michiel, gedeeld met zijn eigen gebruik van Claude. De review draait daarom alleen bij `risico` en pas als de checks groen zijn.
 

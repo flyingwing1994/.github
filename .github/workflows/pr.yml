@@ -9,12 +9,15 @@ on:
 permissions:
   contents: read
 
+# `edited` is er alleen voor een gewijzigde basisbranch (dan verandert de diff). Een aanpassing van
+# titel of tekst slaat alle jobs over en krijgt een eigen groep, zodat die niets afbreekt.
 concurrency:
-  group: pr-${{ github.event.pull_request.number }}
+  group: pr-${{ github.event.pull_request.number }}${{ github.event.action == 'edited' && !github.event.changes.base && '-tekst' || '' }}
   cancel-in-progress: true
 
 jobs:
   checks:
+    if: github.event.action != 'edited' || github.event.changes.base
     uses: ./.github/workflows/checks.yml
     permissions:
       contents: read
@@ -49,7 +52,7 @@ jobs:
   bord:
     # Na de review: zet gekoppelde issues op In review als de checks of de review `risico` zetten.
     needs: [review]
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && (github.event.action != 'edited' || github.event.changes.base) }}
     uses: ./.github/workflows/bord.yml
     permissions:
       contents: read
