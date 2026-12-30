@@ -33,7 +33,7 @@ jobs:
 
   # Eigen checks van deze repo (optioneel), bijv.:
   # ha-config:
-  #   runs-on: ubuntu-latest
+  #   runs-on: ${{ github.event.repository.private && vars.RUNNER || 'ubuntu-latest' }}   # CHECKS.md, Runner
   #   steps: ...
 
   review:

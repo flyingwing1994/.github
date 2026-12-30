@@ -43,6 +43,26 @@ Geschrapt op 04-12: `semgrep` (veel ruis, weinig vangst bij kleine eigen apps), 
 
 Dependabot-PR's hoeven geen issue te koppelen.
 
+## Runner
+
+Privé-repo's mogen geen Actions-tegoed gebruiken (besluit Michiel 30-12, #52: in december ging het hele gratis tegoed van ±2.000 minuten op). Elke job kiest daarom zelf waar hij draait:
+
+```yaml
+runs-on: ${{ github.event.repository.private && vars.RUNNER || 'ubuntu-latest' }}
+```
+
+| Repo | Variabele `RUNNER` | Draait op | Kosten |
+| --- | --- | --- | --- |
+| Openbaar | maakt niet uit | GitHub | gratis |
+| Privé | `thuis` | eigen runner (homelab-config, `docs/ci-runner.md`) | geen tegoed |
+| Privé | leeg | GitHub | **tegoed** |
+
+- Eigen jobs van een privé-repo gebruiken **dezelfde regel**. Nooit een kale `ubuntu-latest`, en geen `windows-latest` of `macos-latest`.
+- Aanzetten: `gh variable set RUNNER --body thuis -R flyingwing1994/<repo>`. Terug: `gh variable delete RUNNER -R flyingwing1994/<repo>`. Een nieuwe privé-repo moet ook in de lijst op de runner staan, anders blijven jobs wachten.
+- Een openbare repo komt nooit op de eigen runner: vreemde code hoort niet op het thuisnetwerk. Wordt een privé-repo openbaar, haal hem dan ook uit de lijst op de runner.
+- Staat de server uit, dan wachten de jobs (GitHub breekt ze na 24 uur af). Daarna: *Re-run all jobs*.
+- Houd het budget voor Actions op $0: dan kan een vergeten job nooit geld kosten.
+
 ## Vaste risicoregels
 
 `ci/risico.py` zet het label `risico` als de PR (nummers gelijk gehouden; 2, 7 en 8 geschrapt op 04-12):
