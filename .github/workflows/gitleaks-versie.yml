@@ -1,0 +1,58 @@
+# Maandelijks: is er een nieuwe Gitleaks? Dan een issue met de nieuwe versie en checksum.
+# Bewust geen PR: GITHUB_TOKEN mag geen workflowbestanden wijzigen (zie CHECKS.md, Versies).
+# Wijzigingen hier krijgen altijd het label `risico` (regel 1): Michiel merget zelf.
+name: Gitleaks-versie
+
+on:
+  schedule:
+    - cron: "17 6 1 * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  versie:
+    name: versie
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Nieuwste release opzoeken
+        id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 ci/gitleaks_versie.py
+      - name: Issue openen (als er nog geen open issue voor deze versie is)
+        if: steps.v.outputs.versie != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSIE: ${{ steps.v.outputs.versie }}
+        run: |
+          titel="[Klein] Gitleaks bijwerken naar $VERSIE"
+          open=$(gh issue list --state open --limit 500 --json title --jq '.[].title')
+          if grep -qxF "$titel" <<<"$open"; then
+            echo "Er is al een open issue voor $VERSIE."
+            exit 0
+          fi
+          {
+            echo "### Wat moet er gebeuren?"
+            echo
+            echo "Gitleaks $VERSIE is uit. Neem deze wijziging over in een PR (krijgt \`risico\`):"
+            echo
+            echo '```diff'
+            git diff -- .github/workflows/checks.yml
+            echo '```'
+            echo
+            echo "Release: https://github.com/gitleaks/gitleaks/releases/tag/v$VERSIE"
+            echo
+            echo "### Prioriteit"
+            echo
+            echo "Laag"
+          } > "$RUNNER_TEMP/issue.md"
+          gh issue create --title "$titel" --label klein --body-file "$RUNNER_TEMP/issue.md"

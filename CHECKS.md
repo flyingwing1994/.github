@@ -132,7 +132,7 @@ Labels: die uit [`labels.yml`](labels.yml); ongebruikte standaardlabels van GitH
 
 - Externe actions zijn gepind op een commit-SHA; Dependabot houdt ze bij (`.github/dependabot.yml`).
 - yamllint staat in `ci/requirements-lint.txt`; Dependabot houdt het bij.
-- Gitleaks staat met versie en checksum in `checks.yml` en wordt **handmatig** bijgewerkt.
+- Gitleaks staat met versie en checksum in `checks.yml`. `gitleaks-versie.yml` kijkt maandelijks (7 dagen wachttijd) en opent een issue met de nieuwe waarden; de PR maak je zelf (`GITHUB_TOKEN` mag geen workflowbestanden wijzigen).
 - Krijgt een privé-repo echte packagebestanden (lockfiles), dan voegen we daar OSV-Scanner toe, omdat `dependency-review-action` op privé-repo's niet werkt.
 
 ## Bord
