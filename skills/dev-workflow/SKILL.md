@@ -45,6 +45,7 @@ Taal: Nederlands. Conventional-Commits-voorvoegsels in het Engels.
 - Elke PR draait de centrale checks (sinds 04-12: `basis`, `kwaliteit`, `docker`; ±1–2 min). De Claude-review draait alleen bij het label `risico`. Zie CHECKS.md.
 - Zie je zelf iets riskants dat de vaste regels niet vangen (login-/auth-code, iets wat data kan wissen, netwerk/open poorten), zet dan zelf het label `risico` en noem waarom in de PR.
 - Label `risico` (vaste regels, Claude zelf of de review) → Michiel merget zelf. Zonder `risico` en met groene checks: auto-merge; blijft die hangen, merget Claude zelf (squash). Claude zet nooit zelf een uitlegblok in de PR; dat doet de review.
+- **Geen Actions-tegoed gebruiken:** privé-repo's draaien op de eigen runner (variabele `RUNNER` = `thuis`). Eigen jobs krijgen altijd `runs-on: ${{ github.event.repository.private && vars.RUNNER || 'ubuntu-latest' }}`, nooit een kale `ubuntu-latest` of `windows-latest`. Blijft een job op *queued* staan: runner nakijken (homelab-config, `docs/ci-runner.md`), niet terugzetten naar GitHub. Zie CHECKS.md, Runner.
 - Faalt een check: oorzaak zoeken en oplossen in dezelfde branch. Nooit een test overslaan of uitzetten om groen te krijgen.
 
 ## 4. Overzicht (alleen op verzoek)
@@ -64,6 +65,7 @@ Op de vraag "overzicht": in review (PR's met `risico`), Urgent, en de top van Ge
    - `.github/dependabot.yml`: wekelijks, `cooldown: default-days: 7`, gebundeld; ecosystemen van de repo + `github-actions` (+ `docker` waar van toepassing).
    - `CLAUDE.md` met de werkwijze-regel (zie WORKFLOW.md §8) en een korte beschrijving van de repo.
    - README: alinea over de werkwijze.
+   - Privé-repo: Michiel zet de repo in de lijst op de runner en in het token, daarna `gh variable set RUNNER --body thuis -R flyingwing1994/<naam>`.
 5. Daarna: testbasis-issue als er nog geen tests zijn; issue voor lint/format als dat ontbreekt. Pas na de testbasis `tests-verplicht: true` (aparte PR, want `pr.yml` = risico).
 6. Valkuilen uit de proef:
    - Nep-sleutels en -tokens in tests **per run willekeurig** maken (bijv. `randomUUID()`); vaste waarden geven vals alarm in de geheimen-scan, en geschiedenis herschrijven kan niet.
