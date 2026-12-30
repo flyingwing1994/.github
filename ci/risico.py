@@ -22,6 +22,7 @@ Alleen de standaardbibliotheek (Python 3.11+).
 from __future__ import annotations
 
 import argparse
+import codecs
 import json
 import os
 import re
@@ -152,8 +153,11 @@ def package_bevindingen(w: Wijziging, lees_base: Callable[[str], str], lees_head
     lezer = lezer_voor(w.pad)
     if lezer is None or w.status == "D":
         return []
-    oud = lezer(lees_base(w.oud_pad or w.pad)) if w.status != "A" else {}
-    nieuw = lezer(lees_head(w.pad))
+    oude_tekst = lees_base(w.oud_pad or w.pad) if w.status != "A" else ""
+    nieuwe_tekst = lees_head(w.pad)
+    if "\0" in oude_tekst + nieuwe_tekst:  # geen leesbare tekst, bv. UTF-16 zonder BOM
+        return [f"`{w.pad}` is niet te lezen; versiesprongen niet te controleren"]
+    oud, nieuw = lezer(oude_tekst), lezer(nieuwe_tekst)
     uit: list[str] = []
     for naam, versie in sorted(nieuw.items()):
         if naam in oud and is_sprong(oud[naam], versie):
@@ -193,8 +197,26 @@ def heeft_issue(body: str) -> bool:
 
 
 # --------------------------------------------------------------------------- git
+def decodeer(ruw: bytes) -> str:
+    """Decodeert git-uitvoer zonder te crashen: UTF-16 met BOM, anders UTF-8 (met of zonder BOM).
+
+    Onleesbare bytes worden vervangen, zodat de overige regels en bestandsnamen blijven tellen.
+    """
+    codering = "utf-16" if ruw.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)) else "utf-8-sig"
+    return ruw.decode(codering, errors="replace")
+
+
 def git(*args: str) -> str:
-    return subprocess.run(["git", *args], check=True, capture_output=True, text=True).stdout
+    return decodeer(subprocess.run(["git", *args], check=True, capture_output=True).stdout)
+
+
+def git_velden(*args: str) -> list[str]:
+    """Velden van git-uitvoer met `-z`: namen staan er ongewijzigd in, gescheiden door NUL.
+
+    Niet via `decodeer`: surrogateescape houdt elke byte van een naam intact voor `git show`.
+    """
+    ruw = subprocess.run(["git", *args, "-z"], check=True, capture_output=True).stdout
+    return ruw.decode("utf-8", errors="surrogateescape").split("\0")[:-1]
 
 
 def lees(sha: str) -> Callable[[str], str]:
@@ -208,18 +230,18 @@ def lees(sha: str) -> Callable[[str], str]:
 
 def wijzigingen(base: str, head: str) -> list[Wijziging]:
     uit: dict[str, Wijziging] = {}
-    for regel in git("diff", "--name-status", "-M", f"{base}...{head}").splitlines():
-        delen = regel.split("\t")
-        status = delen[0][0]
-        if status in "RC":
-            uit[delen[2]] = Wijziging(status, delen[2], delen[1])
-        else:
-            uit[delen[1]] = Wijziging(status, delen[1])
-    for regel in git("diff", "--numstat", "-M", f"{base}...{head}").splitlines():
-        plus, min_, pad = regel.split("\t", 2)
-        if " => " in pad:  # hernoemd: neem het nieuwe pad
-            pad = re.sub(r"\{([^{}]*) => ([^{}]*)\}", r"\2", pad)
-            pad = pad.split(" => ")[-1].replace("//", "/")
+    velden = iter(git_velden("diff", "--name-status", "-M", f"{base}...{head}"))
+    for veld in velden:  # status, pad; bij R en C: status, oud, nieuw
+        status = veld[0]
+        oud = next(velden) if status in "RC" else None
+        pad = next(velden)
+        uit[pad] = Wijziging(status, pad, oud)
+    velden = iter(git_velden("diff", "--numstat", "-M", f"{base}...{head}"))
+    for veld in velden:  # "plus\tmin\tpad"; bij hernoemen is pad leeg en volgen oud en nieuw
+        plus, min_, pad = veld.split("\t", 2)
+        if not pad:
+            next(velden)
+            pad = next(velden)
         w = uit.get(pad)
         if w and plus != "-":
             w.toegevoegd, w.verwijderd = int(plus), int(min_)
@@ -227,6 +249,11 @@ def wijzigingen(base: str, head: str) -> list[Wijziging]:
 
 
 # --------------------------------------------------------------------------- uitvoer
+def toonbaar(tekst: str) -> str:
+    """Escapet regeleinden en andere onzichtbare tekens, zodat een bestandsnaam geen uitvoerregels maakt."""
+    return "".join(c if c.isprintable() else repr(c)[1:-1] for c in tekst)
+
+
 def schrijf(bestand_var: str, tekst: str) -> None:
     pad = os.environ.get(bestand_var)
     if pad:
@@ -259,7 +286,7 @@ def main() -> int:
         for nr in sorted(vlag):
             regels.append(f"- Regel {nr}: {REGELS[nr]}")
             for reden in vlag[nr][:20]:
-                regels.append(f"  - {reden}")
+                regels.append(f"  - {toonbaar(reden)}")
             if len(vlag[nr]) > 20:
                 regels.append(f"  - … en nog {len(vlag[nr]) - 20}")
     else:

@@ -1,8 +1,12 @@
 """Tests voor ci/risico.py. Draaien met: python -m unittest discover -s ci"""
 import json
+import os
+import subprocess
+import tempfile
 import unittest
+from pathlib import Path
 
-from risico import Wijziging, beoordeel, heeft_issue, is_sprong
+from risico import Wijziging, beoordeel, heeft_issue, is_sprong, lees, toonbaar, wijzigingen
 
 
 def lezer(bestanden: dict[str, str]):
@@ -79,6 +83,96 @@ class Packages(unittest.TestCase):
         head = {"pyproject.toml": '[project]\ndependencies = ["httpx>=0.28"]\n'}
         self.assertIn(6, vlag([Wijziging("M", "pyproject.toml")], base, head))
 
+
+class NietUtf8(unittest.TestCase):
+    """Issue 45, met een echte git-repo: de codering mag de beoordeling niet breken of verlagen."""
+
+    def vlag_van(self, oud: bytes, nieuw: bytes, pad="requirements.txt"):
+        hier = os.getcwd()
+        with tempfile.TemporaryDirectory() as map_:
+            os.chdir(map_)
+            try:
+                def git(*args):
+                    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.autocrlf=false",
+                                    "-c", "commit.gpgsign=false", *args], check=True, capture_output=True)
+                git("init", "-q")
+                shas = []
+                for inhoud in (oud, nieuw):
+                    Path(pad).write_bytes(inhoud)
+                    git("add", pad)
+                    git("commit", "-q", "-m", "x")
+                    shas.append(subprocess.check_output(["git", "rev-parse", "HEAD"]).decode().strip())
+                return beoordeel(wijzigingen(*shas), lees(shas[0]), lees(shas[1]))
+            finally:
+                os.chdir(hier)
+
+    def test_sprong_blijft_zichtbaar(self):
+        nieuw = b"flask==3.0.0\n"
+        for oud in ("flask==2.0.0\r\n".encode("utf-16"),  # met BOM, zoals PowerShell schrijft
+                    b"\xfe\xff" + "flask==2.0.0\n".encode("utf-16-be"),
+                    "flask==2.0.0\n".encode("utf-8-sig"),
+                    b"# caf\xe9\nflask==2.0.0\n"):
+            self.assertIn("2.0.0", str(self.vlag_van(oud, nieuw).get(6)), oud)
+
+    def test_onleesbaar_geeft_vlag(self):
+        oud = "flask==2.0.0\n".encode("utf-16-le")  # zonder BOM
+        self.assertIn(6, self.vlag_van(oud, b"flask==3.0.0\n"))
+        self.assertIn(6, self.vlag_van(b"flask==2.0.0\n", oud))
+
+
+
+class BijzonderePaden(unittest.TestCase):
+    """Issue: git zet zulke namen zonder -z tussen aanhalingstekens, waardoor padregels missen.
+
+    De bomen worden via de index opgebouwd, zodat ook namen kunnen die Windows niet als bestand toelaat.
+    """
+
+    def wijzig(self, oud: dict[str, str], nieuw: dict[str, str]):
+        hier = os.getcwd()
+        with tempfile.TemporaryDirectory() as map_:
+            os.chdir(map_)
+            try:
+                def git(*args, invoer=None):
+                    return subprocess.run(
+                        ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.protectNTFS=false", *args],
+                        check=True, capture_output=True, input=invoer).stdout.decode().strip()
+                git("init", "-q")
+                shas: list[str] = []
+                for bestanden in (oud, nieuw):
+                    git("read-tree", "--empty")
+                    for pad, inhoud in bestanden.items():
+                        blob = git("hash-object", "-w", "--stdin", invoer=inhoud.encode())
+                        git("update-index", "--add", "--cacheinfo", f"100644,{blob},{pad}")
+                    ouder = ["-p", shas[0]] if shas else []
+                    shas.append(git("commit-tree", git("write-tree"), "-m", "x", *ouder))
+                gevonden = wijzigingen(*shas)
+                return gevonden, beoordeel(gevonden, lees(shas[0]), lees(shas[1]))
+            finally:
+                os.chdir(hier)
+
+    REGELS = "".join(f"regel {i}\n" for i in range(10))
+
+    def test_nieuw(self):
+        for naam in ("é.yml", "a\tb.yml", 'a"b.yml', "a\nb.yml", "gewoon.yml"):
+            pad = f".github/workflows/{naam}"
+            gevonden, vlaggen = self.wijzig({}, {pad: self.REGELS})
+            self.assertEqual(gevonden, [Wijziging("A", pad, toegevoegd=10)])
+            self.assertIn(1, vlaggen, naam)
+
+    def test_hernoemd_van_en_naar(self):
+        bijzonder, gewoon = ".github/workflows/é.yml", "docs/oud.yml"
+        for oud, nieuw in ((bijzonder, gewoon), (gewoon, bijzonder)):
+            gevonden, vlaggen = self.wijzig({oud: self.REGELS}, {nieuw: self.REGELS + "extra\n"})
+            self.assertEqual(gevonden, [Wijziging("R", nieuw, oud, toegevoegd=1)])
+            self.assertIn(1, vlaggen)
+
+    def test_versiesprong_in_map_met_accent(self):
+        pad = "é/requirements.txt"
+        _, vlaggen = self.wijzig({pad: "flask==2.0.0\n"}, {pad: "flask==3.0.0\n"})
+        self.assertIn(6, vlaggen)
+
+    def test_uitvoer_houdt_namen_op_een_regel(self):
+        self.assertEqual(toonbaar("`é\n::x\udce9`"), "`é\\n::x\\udce9`")
 
 if __name__ == "__main__":
     unittest.main()
