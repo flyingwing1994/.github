@@ -22,6 +22,7 @@ Alleen de standaardbibliotheek (Python 3.11+).
 from __future__ import annotations
 
 import argparse
+import codecs
 import json
 import os
 import re
@@ -152,8 +153,11 @@ def package_bevindingen(w: Wijziging, lees_base: Callable[[str], str], lees_head
     lezer = lezer_voor(w.pad)
     if lezer is None or w.status == "D":
         return []
-    oud = lezer(lees_base(w.oud_pad or w.pad)) if w.status != "A" else {}
-    nieuw = lezer(lees_head(w.pad))
+    oude_tekst = lees_base(w.oud_pad or w.pad) if w.status != "A" else ""
+    nieuwe_tekst = lees_head(w.pad)
+    if "\0" in oude_tekst + nieuwe_tekst:  # geen leesbare tekst, bv. UTF-16 zonder BOM
+        return [f"`{w.pad}` is niet te lezen; versiesprongen niet te controleren"]
+    oud, nieuw = lezer(oude_tekst), lezer(nieuwe_tekst)
     uit: list[str] = []
     for naam, versie in sorted(nieuw.items()):
         if naam in oud and is_sprong(oud[naam], versie):
@@ -193,8 +197,17 @@ def heeft_issue(body: str) -> bool:
 
 
 # --------------------------------------------------------------------------- git
+def decodeer(ruw: bytes) -> str:
+    """Decodeert git-uitvoer zonder te crashen: UTF-16 met BOM, anders UTF-8 (met of zonder BOM).
+
+    Onleesbare bytes worden vervangen, zodat de overige regels en bestandsnamen blijven tellen.
+    """
+    codering = "utf-16" if ruw.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)) else "utf-8-sig"
+    return ruw.decode(codering, errors="replace")
+
+
 def git(*args: str) -> str:
-    return subprocess.run(["git", *args], check=True, capture_output=True, text=True).stdout
+    return decodeer(subprocess.run(["git", *args], check=True, capture_output=True).stdout)
 
 
 def lees(sha: str) -> Callable[[str], str]:

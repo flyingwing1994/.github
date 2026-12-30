@@ -1,8 +1,12 @@
 """Tests voor ci/risico.py. Draaien met: python -m unittest discover -s ci"""
 import json
+import os
+import subprocess
+import tempfile
 import unittest
+from pathlib import Path
 
-from risico import Wijziging, beoordeel, heeft_issue, is_sprong
+from risico import Wijziging, beoordeel, heeft_issue, is_sprong, lees, wijzigingen
 
 
 def lezer(bestanden: dict[str, str]):
@@ -78,6 +82,42 @@ class Packages(unittest.TestCase):
         base = {"pyproject.toml": '[project]\ndependencies = ["httpx>=0.27"]\n'}
         head = {"pyproject.toml": '[project]\ndependencies = ["httpx>=0.28"]\n'}
         self.assertIn(6, vlag([Wijziging("M", "pyproject.toml")], base, head))
+
+
+class NietUtf8(unittest.TestCase):
+    """Issue 45, met een echte git-repo: de codering mag de beoordeling niet breken of verlagen."""
+
+    def vlag_van(self, oud: bytes, nieuw: bytes, pad="requirements.txt"):
+        hier = os.getcwd()
+        with tempfile.TemporaryDirectory() as map_:
+            os.chdir(map_)
+            try:
+                def git(*args):
+                    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.autocrlf=false",
+                                    "-c", "commit.gpgsign=false", *args], check=True, capture_output=True)
+                git("init", "-q")
+                shas = []
+                for inhoud in (oud, nieuw):
+                    Path(pad).write_bytes(inhoud)
+                    git("add", pad)
+                    git("commit", "-q", "-m", "x")
+                    shas.append(subprocess.check_output(["git", "rev-parse", "HEAD"]).decode().strip())
+                return beoordeel(wijzigingen(*shas), lees(shas[0]), lees(shas[1]))
+            finally:
+                os.chdir(hier)
+
+    def test_sprong_blijft_zichtbaar(self):
+        nieuw = b"flask==3.0.0\n"
+        for oud in ("flask==2.0.0\r\n".encode("utf-16"),  # met BOM, zoals PowerShell schrijft
+                    b"\xfe\xff" + "flask==2.0.0\n".encode("utf-16-be"),
+                    "flask==2.0.0\n".encode("utf-8-sig"),
+                    b"# caf\xe9\nflask==2.0.0\n"):
+            self.assertIn("2.0.0", str(self.vlag_van(oud, nieuw).get(6)), oud)
+
+    def test_onleesbaar_geeft_vlag(self):
+        oud = "flask==2.0.0\n".encode("utf-16-le")  # zonder BOM
+        self.assertIn(6, self.vlag_van(oud, b"flask==3.0.0\n"))
+        self.assertIn(6, self.vlag_van(b"flask==2.0.0\n", oud))
 
 
 if __name__ == "__main__":
