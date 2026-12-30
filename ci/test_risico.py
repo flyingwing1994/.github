@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from risico import Wijziging, beoordeel, heeft_issue, is_sprong, lees, wijzigingen
+from risico import Wijziging, beoordeel, heeft_issue, is_sprong, lees, toonbaar, wijzigingen
 
 
 def lezer(bestanden: dict[str, str]):
@@ -119,6 +119,60 @@ class NietUtf8(unittest.TestCase):
         self.assertIn(6, self.vlag_van(oud, b"flask==3.0.0\n"))
         self.assertIn(6, self.vlag_van(b"flask==2.0.0\n", oud))
 
+
+
+class BijzonderePaden(unittest.TestCase):
+    """Issue: git zet zulke namen zonder -z tussen aanhalingstekens, waardoor padregels missen.
+
+    De bomen worden via de index opgebouwd, zodat ook namen kunnen die Windows niet als bestand toelaat.
+    """
+
+    def wijzig(self, oud: dict[str, str], nieuw: dict[str, str]):
+        hier = os.getcwd()
+        with tempfile.TemporaryDirectory() as map_:
+            os.chdir(map_)
+            try:
+                def git(*args, invoer=None):
+                    return subprocess.run(
+                        ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.protectNTFS=false", *args],
+                        check=True, capture_output=True, input=invoer).stdout.decode().strip()
+                git("init", "-q")
+                shas: list[str] = []
+                for bestanden in (oud, nieuw):
+                    git("read-tree", "--empty")
+                    for pad, inhoud in bestanden.items():
+                        blob = git("hash-object", "-w", "--stdin", invoer=inhoud.encode())
+                        git("update-index", "--add", "--cacheinfo", f"100644,{blob},{pad}")
+                    ouder = ["-p", shas[0]] if shas else []
+                    shas.append(git("commit-tree", git("write-tree"), "-m", "x", *ouder))
+                gevonden = wijzigingen(*shas)
+                return gevonden, beoordeel(gevonden, lees(shas[0]), lees(shas[1]))
+            finally:
+                os.chdir(hier)
+
+    REGELS = "".join(f"regel {i}\n" for i in range(10))
+
+    def test_nieuw(self):
+        for naam in ("é.yml", "a\tb.yml", 'a"b.yml', "a\nb.yml", "gewoon.yml"):
+            pad = f".github/workflows/{naam}"
+            gevonden, vlaggen = self.wijzig({}, {pad: self.REGELS})
+            self.assertEqual(gevonden, [Wijziging("A", pad, toegevoegd=10)])
+            self.assertIn(1, vlaggen, naam)
+
+    def test_hernoemd_van_en_naar(self):
+        bijzonder, gewoon = ".github/workflows/é.yml", "docs/oud.yml"
+        for oud, nieuw in ((bijzonder, gewoon), (gewoon, bijzonder)):
+            gevonden, vlaggen = self.wijzig({oud: self.REGELS}, {nieuw: self.REGELS + "extra\n"})
+            self.assertEqual(gevonden, [Wijziging("R", nieuw, oud, toegevoegd=1)])
+            self.assertIn(1, vlaggen)
+
+    def test_versiesprong_in_map_met_accent(self):
+        pad = "é/requirements.txt"
+        _, vlaggen = self.wijzig({pad: "flask==2.0.0\n"}, {pad: "flask==3.0.0\n"})
+        self.assertIn(6, vlaggen)
+
+    def test_uitvoer_houdt_namen_op_een_regel(self):
+        self.assertEqual(toonbaar("`é\n::x\udce9`"), "`é\\n::x\\udce9`")
 
 if __name__ == "__main__":
     unittest.main()
