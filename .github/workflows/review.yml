@@ -36,7 +36,7 @@ jobs:
     # Leest de huidige labels (de checks zetten `risico` in dezelfde run; dat staat niet in het event).
     name: poort
     if: github.event_name == 'pull_request' && !github.event.pull_request.draft
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.repository.private && vars.RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     permissions:
       pull-requests: read
@@ -60,7 +60,7 @@ jobs:
     name: analyse
     needs: [poort]
     if: needs.poort.outputs.risico == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.repository.private && vars.RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 25
     permissions:
       contents: read
@@ -148,7 +148,7 @@ jobs:
     name: claude
     needs: [poort, analyse]
     if: needs.poort.outputs.risico == 'true' && !cancelled()
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.repository.private && vars.RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 10
     permissions:
       contents: read

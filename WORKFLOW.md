@@ -1,7 +1,7 @@
 # Dev-workflow
 
 Bron van waarheid voor hoe alle projecten van flyingwing1994 via git en GitHub werken.
-Geldt voor mensen én Claude. Laatst bijgewerkt: 24-11-2026.
+Geldt voor mensen én Claude. Laatst bijgewerkt: 30-12-2026.
 
 ## 1. Basis
 
@@ -61,6 +61,7 @@ _Herzien 04-12: alleen wat nodig is voor projecten op de eigen thuisserver. Snel
 | Proces | Vaste risicoregels; issue-koppeling en Markdown-links alleen als waarschuwing |
 | Review | Claude-review alleen bij het label `risico` |
 
+- **Runner:** checks van privé-repo's draaien op de eigen runner thuis, die van openbare repo's gratis bij GitHub. Zo kost niets Actions-tegoed (#52). Zie [`CHECKS.md`](CHECKS.md#runner).
 - **Tests:** verplicht in code-repo's, na eenmalig een testbasis-issue per repo (tot dan alleen waarschuwing). Config/docs-repo's: automatische checks (YAML, HA-config, links) plus een verplicht "zo getest"-blok.
 - Repo's roepen de centrale checks aan en kunnen eigen checks toevoegen. Technische uitwerking: [`CHECKS.md`](CHECKS.md).
 
@@ -98,7 +99,7 @@ Tokens en wachtwoorden komen nooit in git of in een chat. Michiel plaatst ze zel
 
 ## 8. Waar Claude werkt: lokaal of cloud
 
-Waar Claude werkt maakt voor de checks niet uit: beide pushen een branch en openen een PR; checks, review, auto-merge en bord draaien altijd op GitHub.
+Waar Claude werkt maakt voor de checks niet uit: beide pushen een branch en openen een PR; checks, review, auto-merge en bord starten altijd via GitHub. Bij privé-repo's draaien ze op de eigen runner; staat de server uit, dan wachten ze.
 
 | | Cloud | Lokaal (pc van Michiel) |
 | --- | --- | --- |
